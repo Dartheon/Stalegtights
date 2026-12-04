@@ -74,19 +74,6 @@ public partial class GroundState : States
     private float controlledTime;
     private float friction;
 
-    //Enum for switching between the different jumps
-    public enum GroundJumpState
-    {
-        RegularJump,
-        RunningJump,
-        HighJump,
-        LongJump,
-        ShortHop,
-        DEFAULT
-
-    }
-    public GroundJumpState CurrentJumpState { get; set; } = GroundJumpState.DEFAULT;
-
     [Export] public bool RollFinish { get; set; } = false;
     private float targetRollSpeed;
     private float rollTimer = 0f;
@@ -99,6 +86,8 @@ public partial class GroundState : States
     private const float CoastTime = 0.5f;
 
     private float currentBrakeDuration = 0f;
+
+
     #endregion
     #endregion
 
@@ -112,7 +101,6 @@ public partial class GroundState : States
         #region General
         CurrentMovementState = GroundMovementStates.Idle;
         CurrentSlideState = GroundSlideState.InitialSlide;
-        CurrentJumpState = GroundJumpState.RegularJump;
         #endregion
 
         #region Animations
@@ -195,8 +183,20 @@ public partial class GroundState : States
         #endregion
 
         #region Movement
-        #region Detect any Jump and keep track of the type of jump used
+        #region Jump Detection
+
         if (InputManager.PlayerInputBuffers["ground_jump"])
+        {
+            InputManager.PlayerInputBuffers["ground_jump"] = false;
+
+            PerformGroundJump();
+
+            return;
+        }
+
+        #endregion
+        #region Detect any Jump and keep track of the type of jump used
+        /*if (InputManager.PlayerInputBuffers["ground_jump"])
         {
             //TO DO: use jump type enum for airjumpbranch and setting velocity.Y
             //TO DO: timer here as long as holding, reset on ground
@@ -207,7 +207,7 @@ public partial class GroundState : States
 
             ChangeToNewState(AIRSTATESTRING);
             return;
-        }
+        }*/
         #endregion
         #endregion
     }
@@ -800,8 +800,7 @@ public partial class GroundState : States
         StateMachineScript.BaseAcceleration = acceleration;
 
         StateMachineScript.smPlayerVelocity.X += Mathf.Sign(InputManager.HorizontalInput) * StateMachineScript.RunAcceleration;
-        ;
-        //StateMachineScript.smPlayerVelocity.X = Mathf.Min(StateMachineScript.smPlayerVelocity.X, velLimit);*/
+        //StateMachineScript.smPlayerVelocity.X = Mathf.Min(StateMachineScript.smPlayerVelocity.X, velLimit);
     }
 
     private void EnterBraking()
@@ -846,6 +845,90 @@ public partial class GroundState : States
 
             CurrentMovementState = GroundMovementStates.Running;
         }
+    }
+
+    private void PerformGroundJump()
+    {
+        StateMachine.JumpType jumpType;
+
+        float verticalMultiplier = 1.0f;
+
+        float horizontalVelocity = StateMachineScript.smPlayerVelocity.X;
+
+        // Determine whether the previous short hop can become a long jump.
+        bool canLongJump = StateMachineScript.LongJumpWindowTimer > 0.0 && StateMachineScript.LastCompletedAirJump.Type == StateMachine.JumpType.ShortHop;
+
+        if (canLongJump)
+        {
+            jumpType = StateMachine.JumpType.LongJump;
+
+            int launchDirection = InputManager.HorizontalInput != 0 ? (int)Mathf.Sign(InputManager.HorizontalInput) : StateMachineScript.LastCompletedAirJump.FacingDirection;
+
+            horizontalVelocity = launchDirection * Mathf.Max(Mathf.Abs(horizontalVelocity), StateMachineScript.LongJumpHorizontalSpeed);
+
+            verticalMultiplier = StateMachineScript.LongJumpVelocityMultiplier;
+        }
+        // High jump when braking.
+        else if (CurrentMovementState == GroundMovementStates.Braking)
+        {
+            jumpType = StateMachine.JumpType.HighJump;
+
+            verticalMultiplier = StateMachineScript.HighJumpVelocityMultiplier;
+        }
+        // High jump when ducking.
+        else if (InputManager.PlayerContinuousInputs["duck"])
+        {
+            jumpType = StateMachine.JumpType.HighJump;
+
+            verticalMultiplier = StateMachineScript.HighJumpVelocityMultiplier;
+        }
+        // Running jump.
+        else if (Mathf.Abs(horizontalVelocity) > 1f)
+        {
+            jumpType = StateMachine.JumpType.RunningJump;
+        }
+        // Regular jump.
+        else
+        {
+            jumpType = StateMachine.JumpType.Jump;
+        }
+
+        // Begin tracking the jump.
+        StateMachineScript.BeginJump(jumpType);
+
+        // Apply initial vertical velocity.
+        StateMachineScript.smPlayerVelocity.Y = PlayerJumpVelocity * verticalMultiplier;
+
+        // Apply horizontal velocity.
+        StateMachineScript.smPlayerVelocity.X = horizontalVelocity;
+
+        // Set animation branch.
+        switch (jumpType)
+        {
+            case StateMachine.JumpType.Jump:
+
+                StateMachineScript.AirJumpBranch = "GroundRegularJump";
+                break;
+
+            case StateMachine.JumpType.RunningJump:
+
+                StateMachineScript.AirJumpBranch = "GroundRunningJump";
+                break;
+
+            case StateMachine.JumpType.HighJump:
+
+                StateMachineScript.AirJumpBranch = "GroundHighJump";
+                break;
+
+            case StateMachine.JumpType.LongJump:
+
+                // Temporary reuse until a dedicated long jump
+                // animation branch is added.
+                StateMachineScript.AirJumpBranch = "GroundRunningJump";
+                break;
+        }
+
+        ChangeToNewState(AIRSTATESTRING);
     }
     #endregion
 }

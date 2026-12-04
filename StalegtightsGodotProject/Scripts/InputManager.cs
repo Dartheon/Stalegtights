@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System.Security.Cryptography.X509Certificates;
 
 public partial class InputManager : Node
 {
@@ -50,6 +51,15 @@ public partial class InputManager : Node
     public Timer WallJumpTimer { get; private set; }
 
     public bool JumpOutWallCancel { get; private set; } = false;
+
+    public bool JumpPressed { get; set; }
+    public bool JumpHeld { get; set; }
+    public bool JumpReleased { get; set; }
+
+    [Export] public float JumpBufferDuration { get; set; } = 0.12f;
+
+    public float JumpBufferTimer { get; private set; } = 0f;
+    public float JumpHoldDuration { get; private set; } = 0f;
 
     //Mainly for analog stick Vector2 using direction inputs
     public float HorizontalInput { get; private set; } = 0.0f;
@@ -193,12 +203,57 @@ public partial class InputManager : Node
         PlayerContinuousInputs["wall_drop_down"] = DownIntent && !UpIntent && !RightIntent && !LeftIntent;
 
         //Jumping
+        JumpPressed = Input.IsActionJustPressed("jump");
+        JumpHeld = Input.IsActionPressed("jump");
+        JumpReleased = Input.IsActionJustReleased("jump");
+
+        // Jump input buffering
+
+        if (JumpPressed)
+        {
+            JumpHoldDuration = 0f;
+            JumpBufferTimer = JumpBufferDuration;
+        }
+
+        if (JumpHeld)
+        {
+            JumpHoldDuration += (float)delta;
+        }
+
+        // Determine whether a ground jump is currently possible.
+        bool canGroundJump = playerCB2D.IsOnFloorOnly() || playerCB2D.PlayerOnLadder || !GroundJumpTimer.IsStopped();
+
+        // Remember the input until a valid jump opportunity appears.
+        if (JumpBufferTimer > 0f && canGroundJump)
+        {
+            PlayerInputBuffers["ground_jump"] = true;
+            JumpBufferTimer = 0f;
+        }
+        else if (JumpBufferTimer > 0f)
+        {
+            JumpBufferTimer -= (float)delta;
+        }
+
+        // Jump release is read by AirState.
+        // Do not clear it here.
+
+        bool onWallDetect = (stateMachineScript.smRaycastWallDetectLeftLow.IsColliding() && stateMachineScript.smRaycastWallDetectLeftHigh.IsColliding()) || (stateMachineScript.smRaycastWallDetectRightLow.IsColliding() && stateMachineScript.smRaycastWallDetectRightHigh.IsColliding());
+
+        if (JumpPressed && onWallDetect)
+        {
+            PlayerInputBuffers["wall_jump"] = true;
+        }
+
+        //tells you whether the button remains held
+        JumpHeld = Input.IsActionPressed("jump");
+
+        //detects release, allowing you to shorten the jump
+        JumpReleased = Input.IsActionJustReleased("jump");
+
         if (Input.IsActionJustPressed("jump") && (playerCB2D.IsOnFloorOnly() || playerCB2D.PlayerOnLadder || !GroundJumpTimer.IsStopped()))
         {
             PlayerInputBuffers["ground_jump"] = true;
         }
-
-        bool onWallDetect = (stateMachineScript.smRaycastWallDetectLeftLow.IsColliding() && stateMachineScript.smRaycastWallDetectLeftHigh.IsColliding()) || (stateMachineScript.smRaycastWallDetectRightLow.IsColliding() && stateMachineScript.smRaycastWallDetectRightHigh.IsColliding());
 
         if (Input.IsActionJustPressed("jump") && onWallDetect)
         {

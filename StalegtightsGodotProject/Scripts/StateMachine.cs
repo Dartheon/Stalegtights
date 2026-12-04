@@ -1,5 +1,4 @@
 using Godot;
-using System;
 using System.Collections.Generic;
 
 public partial class StateMachine : Node
@@ -87,6 +86,53 @@ public partial class StateMachine : Node
     public RayCast2D smRaycastWallDetectLeftHigh { get; set; }
     public RayCast2D smRaycastWallDetectLeftLow { get; set; }
     private float stepHeight = 32.1f;
+
+    //Jumping
+    public enum JumpType
+    {
+        Jump,
+        RunningJump,
+        HighJump,
+        ShortHop,
+        LongJump,
+        DEFAULT
+    }
+
+    public JumpType CurrentJumpType { get; private set; } = JumpType.DEFAULT;
+
+    public struct JumpRecord
+    {
+        public JumpType Type;
+        public float LaunchSpeedX;
+        public int FacingDirection;
+        public double TimestampSec;
+    }
+
+    // Most recently completed jump.
+    public JumpRecord LastCompletedAirJump { get; private set; }
+
+    // Current jump tracking.
+    public bool JumpInProgress { get; private set; }
+    public bool JumpCutApplied { get; private set; }
+
+    // Long jump configuration.
+    [Export] public float LongJumpWindowDuration { get; set; } = 0.25f;
+    [Export] public float LongJumpHorizontalSpeed { get; set; } = 1000f;
+    [Export] public float LongJumpVelocityMultiplier { get; set; } = 0.85f;
+
+    public double LongJumpWindowTimer { get; set; } = 0.0;
+
+    // High jump configuration.
+    [Export] public float HighJumpVelocityMultiplier { get; set; } = 1.35f;
+
+    // Short hop configuration.
+    [Export] public float ShortHopVelocityMultiplier { get; set; } = 0.45f;
+
+    // Track whether the player started their previous jump stationary.
+    public bool StartedFromStationaryJump { get; set; }
+
+    // Record whether the current jump was shortened.
+    public bool CurrentJumpWasCut { get; private set; }
     #endregion
 
     #region Methods
@@ -137,6 +183,15 @@ public partial class StateMachine : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        // Long jump opportunity countdown.
+        if (LongJumpWindowTimer > 0.0)
+        {
+            LongJumpWindowTimer -= delta;
+
+            if (LongJumpWindowTimer < 0.0)
+                LongJumpWindowTimer = 0.0;
+        }
+
         CurrentState.InputBuffer(delta);
         //GD.Print($"RawX: {smInputManager.RawInput.X:F3} | Horizontal: {smInputManager.HorizontalInput:F3} | Vertical: {smInputManager.VerticalInput:F3}");
 
@@ -228,6 +283,60 @@ public partial class StateMachine : Node
         await ToSignal(GetTree().CreateTimer(0.2f), SceneTreeTimer.SignalName.Timeout);
 
         smWallCancel = false;
+    }
+
+    //Jumping Methods
+    public void BeginJump(JumpType jumpType)
+    {
+        CurrentJumpType = jumpType;
+
+        JumpInProgress = true;
+        JumpCutApplied = false;
+        CurrentJumpWasCut = false;
+
+        // A new jump consumes the previous long jump opportunity.
+        LongJumpWindowTimer = 0.0;
+
+        StartedFromStationaryJump = jumpType == JumpType.Jump;
+    }
+
+    public void CutJump()
+    {
+        if (!JumpInProgress || JumpCutApplied) { return; }
+
+        if (smPlayerVelocity.Y >= 0f) { return; }
+
+        // Reduce upward velocity immediately.
+        smPlayerVelocity.Y *= ShortHopVelocityMultiplier;
+
+        JumpCutApplied = true;
+        CurrentJumpWasCut = true;
+
+        CurrentJumpType = JumpType.ShortHop;
+    }
+
+    public void CompleteJump()
+    {
+        if (!JumpInProgress) { return; }
+
+        LastCompletedAirJump = new JumpRecord
+        {
+            Type = CurrentJumpWasCut ? JumpType.ShortHop : CurrentJumpType,
+
+            LaunchSpeedX = smPlayerVelocity.X,
+
+            FacingDirection = LastFacingDirection,
+
+            TimestampSec = Time.GetTicksMsec() / 1000.0
+        };
+
+        JumpInProgress = false;
+
+        // Only a short hop can qualify for the long jump.
+        if (LastCompletedAirJump.Type == JumpType.ShortHop)
+        {
+            LongJumpWindowTimer = LongJumpWindowDuration;
+        }
     }
     #endregion
 }

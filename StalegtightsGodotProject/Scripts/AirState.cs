@@ -211,7 +211,19 @@ public partial class AirState : States
         else if how long held * max jump
         bool set to true unless button pressed - apply gravity always
         */
-        StateMachineScript.smPlayerVelocity.Y += Gravity * (float)delta; //When in the air the Y Velocity is equal to the Gravity Value 
+        //StateMachineScript.smPlayerVelocity.Y += Gravity * (float)delta; //When in the air the Y Velocity is equal to the Gravity Value 
+        #endregion
+
+        #region Variable Jump Height
+        // Only shorten an active jump.
+        // Releasing jump while falling does nothing.
+        if (StateMachineScript.JumpInProgress && InputManager.JumpReleased && StateMachineScript.smPlayerVelocity.Y < 0f)
+        {
+            StateMachineScript.CutJump();
+        }
+
+        // Apply gravity normally.
+        StateMachineScript.smPlayerVelocity.Y += Gravity * (float)delta;
         #endregion
 
         #region Landing - check to see if leaving air state or chaining to next jump from input during timing window - add code
@@ -258,9 +270,19 @@ public partial class AirState : States
         #endregion
 
         #region Check if the Character is Grounded
-        if (!StateMachineScript.smTeleporting && PlayerCB2D.IsOnFloor())
+        /*if (!StateMachineScript.smTeleporting && PlayerCB2D.IsOnFloor())
         {
             StateMachineScript.IsLandingBranch = true; //for the animation tree
+
+            ChangeToNewState(GROUNDSTATESTRING);
+            return;
+        }*/
+        if (!StateMachineScript.smTeleporting && PlayerCB2D.IsOnFloor())
+        {
+            // Save the completed jump before changing states.
+            StateMachineScript.CompleteJump();
+
+            StateMachineScript.IsLandingBranch = true;
 
             ChangeToNewState(GROUNDSTATESTRING);
             return;
